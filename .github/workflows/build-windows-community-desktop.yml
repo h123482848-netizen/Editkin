@@ -51,6 +51,8 @@ jobs:
           node scripts/build-desktop.mjs --community
 
       - name: Compile Windows native desktop (unsigned community build)
+        env:
+          TAURI_CONFIG: '{"bundle":{"resources":null}}'
         run: cargo build --release --locked --manifest-path src-tauri/Cargo.toml --features community-desktop,tauri/custom-protocol
 
       - name: Compile hao-core native engine
