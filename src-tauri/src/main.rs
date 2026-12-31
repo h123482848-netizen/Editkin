@@ -10579,6 +10579,12 @@ mod tests {
             imported_media_defaults(Path::new("C:\\video\\shot.mov")),
             ("video", "auto", "auto")
         );
+        assert!(supported_media_path(Path::new("C:\\dji\\CAM_20260401_0001.OSV")));
+        assert!(supported_media_path(Path::new("C:\\dji\\CAM_20260401_0001.lrf")));
+        assert_eq!(
+            imported_media_defaults(Path::new("C:\\dji\\CAM_20260401_0001.OSV")),
+            ("video", "auto", "auto")
+        );
     }
 
     #[test]

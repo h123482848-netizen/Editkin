@@ -1,0 +1,192 @@
+name: Windows Community Desktop Build (DJI 360)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/dji-360-osv-support
+
+permissions:
+  contents: read
+
+jobs:
+  windows-community-desktop:
+    name: Windows x64 Community Desktop (Unsigned)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CARGO_BUILD_JOBS: "2"
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.23.2
+          cache: npm
+
+      - name: Install pinned Rust toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.98.1 --profile minimal
+          rustup default 1.98.1
+          rustc --version
+          cargo --version
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Verify source scan and TypeScript types
+        run: |
+          npm run source:scan
+          npm run typecheck
+
+      - name: Run focused DJI 360 tests on Windows
+        run: npx vitest run src/domain/spherical360.test.ts src/render/djiOsvParser.test.ts src/mcp/spherical360Tools.test.ts
+
+      - name: Build frontend and community desktop service
+        run: |
+          npm run build
+          node scripts/build-desktop.mjs --community
+
+      - name: Compile Windows native desktop (unsigned community build)
+        run: cargo build --release --locked --manifest-path src-tauri/Cargo.toml --features community-desktop,tauri/custom-protocol
+
+      - name: Compile hao-core native engine
+        run: cargo build --release --locked --manifest-path native/hao-core/Cargo.toml
+
+      - name: Stage portable Windows community desktop bundle
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $stageName = "Editkin-DJI360-Windows-x64-community"
+          $stageDir = Join-Path $env:RUNNER_TEMP $stageName
+          $runtimeDir = Join-Path $stageDir "runtime"
+          $outDir = Join-Path $env:RUNNER_TEMP "release-out"
+
+          if (Test-Path $stageDir) { Remove-Item -Recurse -Force $stageDir }
+          if (Test-Path $outDir) { Remove-Item -Recurse -Force $outDir }
+          New-Item -ItemType Directory -Path $runtimeDir -Force | Out-Null
+          New-Item -ItemType Directory -Path $outDir -Force | Out-Null
+
+          # 1. Copy compiled native binaries and bundled service
+          Copy-Item "src-tauri/target/release/editkin.exe" (Join-Path $stageDir "editkin.exe")
+          Copy-Item "desktop-dist/service.mjs" (Join-Path $runtimeDir "service.mjs")
+          Copy-Item "native/hao-core/target/release/hao-core.exe" (Join-Path $runtimeDir "hao-core.exe")
+
+          # 2. Copy pinned Node.js 22.23.2 runtime and license
+          $nodeExe = (Get-Command node).Source
+          $nodeDir = Split-Path -Parent $nodeExe
+          Copy-Item $nodeExe (Join-Path $runtimeDir "node.exe")
+          $nodeLicense = Join-Path $nodeDir "LICENSE"
+          if (Test-Path $nodeLicense) {
+            Copy-Item $nodeLicense (Join-Path $runtimeDir "NODE-LICENSE.txt")
+          }
+
+          # 3. Download GPLv3 static Windows FFmpeg + FFprobe (gyan.dev with BtbN fallback)
+          $ffmpegZip = Join-Path $env:RUNNER_TEMP "ffmpeg-win64.zip"
+          $ffmpegExtract = Join-Path $env:RUNNER_TEMP "ffmpeg-extract"
+          $urls = @(
+            "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip",
+            "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n7.1-latest-win64-gpl-7.1.zip"
+          )
+          $downloaded = $false
+          foreach ($url in $urls) {
+            try {
+              Write-Host "Downloading FFmpeg from $url ..."
+              Invoke-WebRequest -Uri $url -OutFile $ffmpegZip -UseBasicParsing
+              $downloaded = $true
+              break
+            } catch {
+              Write-Warning "Failed to download from ${url}: $_"
+            }
+          }
+          if (-not $downloaded) {
+            throw "Unable to download FFmpeg Windows static build"
+          }
+          if (Test-Path $ffmpegExtract) { Remove-Item -Recurse -Force $ffmpegExtract }
+          Expand-Archive -Path $ffmpegZip -DestinationPath $ffmpegExtract -Force
+          $ffmpegBin = Get-ChildItem -Path $ffmpegExtract -Recurse -Filter "ffmpeg.exe" | Select-Object -First 1
+          $ffprobeBin = Get-ChildItem -Path $ffmpegExtract -Recurse -Filter "ffprobe.exe" | Select-Object -First 1
+          $ffmpegLicense = Get-ChildItem -Path $ffmpegExtract -Recurse -Include "LICENSE","LICENSE.txt" | Select-Object -First 1
+          if (-not $ffmpegBin -or -not $ffprobeBin) {
+            throw "ffmpeg.exe or ffprobe.exe not found in extracted archive"
+          }
+          Copy-Item $ffmpegBin.FullName (Join-Path $runtimeDir "ffmpeg.exe")
+          Copy-Item $ffprobeBin.FullName (Join-Path $runtimeDir "ffprobe.exe")
+          if ($ffmpegLicense) {
+            Copy-Item $ffmpegLicense.FullName (Join-Path $runtimeDir "FFMPEG-LICENSE.txt")
+          }
+
+          # 4. Copy shipped public runtime assets, fonts, ACES2 color assets, and plugins
+          Copy-Item "public/demo-source.mp4" (Join-Path $runtimeDir "demo-source.mp4")
+          Copy-Item "public/editkin-demo-preview.mp4" (Join-Path $runtimeDir "editkin-demo-preview.mp4")
+          New-Item -ItemType Directory -Path (Join-Path $stageDir "font-packs") -Force | Out-Null
+          Copy-Item -Recurse "public/fonts" (Join-Path $stageDir "font-packs/editkin-open-fonts")
+          New-Item -ItemType Directory -Path (Join-Path $stageDir "color") -Force | Out-Null
+          Copy-Item -Recurse "public/color/aces2" (Join-Path $stageDir "color/aces2")
+          Copy-Item -Recurse "plugins" (Join-Path $stageDir "plugins")
+          Copy-Item "LICENSE" (Join-Path $stageDir "LICENSE")
+
+          # 5. Write clear unsigned community build notice and usage guide
+          $readme = @"
+          Editkin 0.15.0 - Unsigned Community Desktop Build (DJI 360 / .OSV Support)
+          ==========================================================================
+
+          IMPORTANT:
+          - This is an UNSIGNED community desktop build compiled from a fork of Editkin
+            (commit: $env:GITHUB_SHA).
+          - It is NOT an official Editkin release and is not code-signed.
+            Windows SmartScreen may show a warning on first launch ("More info" -> "Run anyway").
+
+          How to run:
+          1. Extract the entire ZIP archive to a local folder (keep editkin.exe together with
+             runtime/, font-packs/, color/, and plugins/).
+          2. Make sure Microsoft Edge WebView2 Runtime is installed (pre-installed on Windows 11
+             and most Windows 10 systems).
+          3. Double-click editkin.exe.
+
+          DJI 360 / Panoramic Editing:
+          - Import native DJI Osmo 360 .OSV files (with optional sibling .LRF proxy) or stitched
+            2:1 equirectangular 360 MP4/MOV files directly in Media Bin or via drag-and-drop.
+          - Supports Osmo 360, Osmo Nano, and Osmo Action 6 metadata including automatic
+            D-Log M / HLG color interpretation detection.
+          - Open the "360° 全景" studio in the Inspector to switch projections (平面重構圖,
+            小星球, 超廣角, 2:1 全景), keyframe Yaw / Pitch / Roll / FOV, drag-to-look in the
+            WebGL2 preview, and export either reframed flat video or 2:1 360° MP4 with
+            Spatial Media v1 metadata.
+
+          Bundled third-party runtimes (under runtime/):
+          - Node.js 22.23.2 (see runtime/NODE-LICENSE.txt)
+          - FFmpeg / FFprobe GPLv3 static build (see runtime/FFMPEG-LICENSE.txt)
+          - hao-core native engine (compiled from native/hao-core)
+          "@
+          Set-Content -Path (Join-Path $stageDir "README-COMMUNITY-BUILD.txt") -Value $readme -Encoding UTF8
+
+          # 6. Smoke-verify staged runtime binaries and required 360 FFmpeg filters
+          & (Join-Path $runtimeDir "node.exe") --version
+          & (Join-Path $runtimeDir "hao-core.exe") engine-selftest
+          $filters = & (Join-Path $runtimeDir "ffmpeg.exe") -hide_banner -filters
+          foreach ($f in @("v360", "remap", "maskedmerge", "sendcmd")) {
+            if (-not ($filters | Select-String -Pattern "\b$f\b")) {
+              throw "Required FFmpeg filter missing from bundled ffmpeg.exe: $f"
+            }
+          }
+          Write-Host "Verified bundled ffmpeg.exe has v360, remap, maskedmerge, and sendcmd filters."
+
+          # 7. Package ZIP and SHA-256 checksum
+          $zipPath = Join-Path $outDir "$stageName.zip"
+          Compress-Archive -Path $stageDir -DestinationPath $zipPath -CompressionLevel Optimal
+          $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $stageName.zip" | Set-Content -Path (Join-Path $outDir "SHA256SUMS.txt") -Encoding ASCII
+          Get-ChildItem $outDir | Format-Table Name, Length
+
+      - name: Upload Windows community desktop artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Editkin-DJI360-Windows-x64-community
+          path: |
+            ${{ runner.temp }}/release-out/Editkin-DJI360-Windows-x64-community.zip
+            ${{ runner.temp }}/release-out/SHA256SUMS.txt
+          retention-days: 30
