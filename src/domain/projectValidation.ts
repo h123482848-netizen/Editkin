@@ -3,6 +3,7 @@ import { DEFAULT_CAPTION_STYLE, DEFAULT_CLIP_LAYER, DEFAULT_COLOR, DEFAULT_COLOR
 import { assertHaoExpression } from "./expression";
 import { isTransformMotionBlurInstance, transformMotionBlurParameters } from "./transformMotionBlur";
 import { assertFloatingVideoFrame, floatingFrameGeometry } from "../motion/floatingVideoFrame";
+import { assertMediaSphericalMetadata, assertSpherical360Settings } from "./spherical360";
 import { EditGraphError } from "./editGraphError";
 import { validateParticleSimulationProductContract, validateScene25dProductContract } from "./sceneValidation";
 import { projectFromComposition } from "./projectComposition";
@@ -82,6 +83,22 @@ export function validateClipForTrack(project: EditProject, track: TimelineTrack,
       || clip.creative?.nativeEffectInstances?.some(instance => instance.enabled)
       || ![undefined, "auto", "rec709"].includes(frameAsset.color?.interpretation)) {
       throw new EditGraphError(`片段 ${clip.id} 的浮空影片框目前只支援一般 Rec.709 影片圖層，不能與 2.5D 場景、版面、遮罩或原生效果混用`);
+    }
+  }
+  if (clip.spherical360) {
+    try {
+      assertSpherical360Settings(clip.spherical360, clip.duration);
+    } catch (error) {
+      throw new EditGraphError(`片段 ${clip.id} 的 360° 全景取景設定不合法：${error instanceof Error ? error.message : String(error)}`);
+    }
+    const sphericalAsset = project.assets.find((asset) => asset.id === clip.assetId);
+    if (clip.spherical360.enabled) {
+      if (track.kind !== "video" || !sphericalAsset || !["video", "image"].includes(sphericalAsset.kind) || sphericalAsset.compositionId) {
+        throw new EditGraphError(`片段 ${clip.id} 的 360° 全景取景只支援視訊或照片素材`);
+      }
+      if (clip.floatingFrame || project.scene25d?.enabled || clip.transform3d) {
+        throw new EditGraphError(`片段 ${clip.id} 的 360° 全景取景不能與浮空影片框或 2.5D 場景同時啟用`);
+      }
     }
   }
   const layer = { ...DEFAULT_CLIP_LAYER, ...clip.layer };
@@ -250,6 +267,16 @@ export function validateMediaAsset(project: Pick<EditProject, "fps">, asset: Med
     }
     if (asset.color && !["auto", "rec709", "linear_rec709", "srgb", "hlg", "pq", "acescct", "apple_log", "arri_logc3", "arri_logc4", "bmd_film_gen5", "canon_log2", "canon_log3", "dji_dlog", "panasonic_vlog", "red_log3g10", "sony_slog3_cine", "log_unresolved"].includes(asset.color.interpretation)) {
       throw new EditGraphError(`素材 ${asset.id} 的色彩空間解讀不合法`);
+    }
+    if (asset.spherical) {
+      try {
+        assertMediaSphericalMetadata(asset.spherical);
+      } catch (error) {
+        throw new EditGraphError(`素材 ${asset.id} 的全景 metadata 不合法：${error instanceof Error ? error.message : String(error)}`);
+      }
+      if (!["video", "image"].includes(asset.kind)) {
+        throw new EditGraphError(`素材 ${asset.id} 的全景 metadata 只支援視訊或圖片素材`);
+      }
     }
     if (asset.imageSequence) {
       const sequence = asset.imageSequence;

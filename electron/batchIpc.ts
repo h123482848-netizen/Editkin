@@ -70,7 +70,7 @@ export function registerBatchIpc({
     const picked = await dialog.showOpenDialog({
       title: "選取要批量自動剪輯的新影片",
       properties: ["openFile", "multiSelections"],
-      filters: [{ name: "影片素材", extensions: ["mp4", "mov", "mkv", "webm", "m4v"] }],
+      filters: [{ name: "影片素材", extensions: ["mp4", "mov", "mkv", "webm", "m4v", "osv", "lrf"] }],
     });
     if (picked.canceled || !picked.filePaths.length) return { canceled: true };
     const target = await dialog.showOpenDialog({

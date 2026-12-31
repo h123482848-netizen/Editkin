@@ -48,6 +48,7 @@ export { masterAudioFilter, probeMedia, resolveMediaPath, shouldUseNativeFinalAu
 import type { MediaProbe, RenderOptions, RenderResult, VideoEncoder } from "./ffmpegTypes";
 import { countDecodableNativeAudioSources, masterAudioFilter, prepareNativeFinalAudio, probeMedia, resolveMediaPath, runProcess, shouldUseNativeFinalAudio } from "./ffmpegMedia";
 import { chooseEncoder, encoderArgs, isHdrOutput, renderComposite } from "./ffmpegComposite";
+import { injectSpatialMediaV1Metadata } from "./djiOsvParser";
 import {
   HIGH_BIT_DEPTH_ALPHA_PROFILE,
   assertHighBitDepthAlphaDeliveryProject,
@@ -237,6 +238,12 @@ async function renderResolvedProject(project: EditProject, outputPath: string, o
   if (alphaDelivery) assertHighBitDepthAlphaDeliveryProject(project, outputPath);
   const hasMotionCompositionV2 = project.motionGraphics.some((graphic) => graphic.schema === "hao.motion-composition/v2");
   const hasFloatingVideoFrame = project.tracks.some(track => track.clips.some(clip => clip.floatingFrame));
+  const hasSpherical360 = project.tracks.some(track => track.clips.some(clip => clip.spherical360?.enabled))
+    || project.assets.some(asset => asset.spherical?.projection === "dji_osv_dual_fisheye" || asset.spherical?.projection === "dual_fisheye_sbs");
+  const exportEquirectangular360 = !preserveHighBitDepthAlpha && (() => {
+    const activeClips = project.tracks.filter(track => track.kind === "video" && !track.muted).flatMap(track => track.clips).filter(clip => clip.layer?.enabled !== false && (clip.layer?.role ?? "content") === "content");
+    return activeClips.length > 0 && activeClips.every(clip => clip.spherical360?.enabled && clip.spherical360.outputProjection === "equirectangular");
+  })();
   if (hasMotionCompositionV2 && (preserveHighBitDepthAlpha || containsSceneLinearMedia(project) || project.colorManagement?.mode === "aces2" || isHdrOutput(project))) {
     throw new Error("motion-composition/v2 本輪只支援一般 Rec.709 正式輸出；預合成 alpha、ACES 2 與 HDR 必須等待共享原生／scene-linear evaluator，禁止 silently downgrade。");
   }
@@ -274,9 +281,9 @@ async function renderResolvedProject(project: EditProject, outputPath: string, o
       runProcess, renderAudioBed, probeMedia, encoderArgs, finite,
     });
   }
-  let planner = hasFloatingVideoFrame ? "editkin-floating-video-frame-ffmpeg/v1" : hasMotionCompositionV2 ? "typescript-motion-composition-v2-ass-frame-receipt/v2" : "typescript-fallback";
+  let planner = hasSpherical360 ? "editkin-spherical-360-ffmpeg/v1" : hasFloatingVideoFrame ? "editkin-floating-video-frame-ffmpeg/v1" : hasMotionCompositionV2 ? "typescript-motion-composition-v2-ass-frame-receipt/v2" : "typescript-fallback";
   const nativeCoreReady = await nativeCoreAvailable(options.nativeCorePath);
-  if (nativeCoreReady && !hasMotionCompositionV2 && !hasFloatingVideoFrame) {
+  if (nativeCoreReady && !hasMotionCompositionV2 && !hasFloatingVideoFrame && !hasSpherical360) {
     await compileNativeEngineGraph(buildEngineRenderGraph(project), options.nativeCorePath!);
     const native = await createNativePlan(project, options.nativeCorePath!);
     const expectedFrames = Math.round(plan.duration * project.fps);
@@ -325,6 +332,9 @@ async function renderResolvedProject(project: EditProject, outputPath: string, o
       await writeFile(assPath, writeAssContent(postMaterializationProject, postMaterializationProject.captionStyle, assFonts), "utf8");
     }
     await renderComposite(ffmpegPath, ffprobePath, temporaryOutput, postMaterializationProject, plan, assPath, encoder, timeoutMs, assFonts.fontRoot, options.colorRoot, options.assetBase, options.autoRotoCacheRoot, preserveHighBitDepthAlpha, nativeAudio?.outputPath);
+    if (exportEquirectangular360) {
+      await injectSpatialMediaV1Metadata(temporaryOutput);
+    }
     const outputProbe = await probeMedia(temporaryOutput, ffprobePath);
     if (!outputProbe.hasVideo || !outputProbe.hasAudio || Math.abs(outputProbe.duration - plan.duration) > Math.max(0.15, 2 / project.fps)) {
       throw new Error(`輸出 QA 失敗：duration=${outputProbe.duration}, expected=${plan.duration}`);

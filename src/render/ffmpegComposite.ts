@@ -52,6 +52,8 @@ import { assertStaticSourceWhiteBalance } from "./linearWhiteBalanceSupport";
 import { compositeFrameClock } from "./compositeFrameClock";
 import { floatingFrameBackdropLavfi, floatingFrameFfmpegFilters } from "../motion/floatingVideoFrame";
 import { pixelMatteSamplingFilters } from "./pixelMatteSampling";
+import { stitchDjiOsvToEquirectangular } from "./djiOsvStitch";
+import { writeSpherical360SendcmdFile, type Spherical360FfmpegPlan } from "./spherical360Ffmpeg";
 
 export function encoderArgs(encoder: VideoEncoder): string[] {
   if (encoder === "prores_ks") return highBitDepthAlphaEncoderArgs();
@@ -93,6 +95,7 @@ interface CompositeInput {
   inputIndex: number;
   probe: MediaProbe;
   matteInputIndex?: number;
+  sphericalPlan?: Spherical360FfmpegPlan;
 }
 
 /** rotate's rotw/roth take an angle, not an input dimension. Animated angles
@@ -168,8 +171,9 @@ function compositorVideoFilters(input: CompositeInput, outputLabel: string, plan
     ]),
     `format=${pixels.rgba}`,
   ];
+  const sphericalPrefix = input.sphericalPlan?.filters.length ? `${input.sphericalPlan.filters.join(",")},` : "";
   const filters = [
-    `[${input.inputIndex}:v]${sourceColorPlan.filters.join(",")}`,
+    `[${input.inputIndex}:v]${sphericalPrefix}${sourceColorPlan.filters.join(",")}`,
     ...(input.alphaPlan.keyer ? [chromaKeyFfmpegFilter(input.alphaPlan.keyer, preserveHighBitDepthAlpha ? "high16" : "compatibility8")].filter((filter): filter is string => Boolean(filter)) : []),
     `pad=${plan.width}:${plan.height}:(ow-iw)/2:(oh-ih)/2:color=black@0`,
     "setsar=1",
@@ -346,14 +350,64 @@ export async function renderComposite(
   const inputsByClip = new Map<string, CompositeInput>();
   const audioInputsByClip = new Map<string, CompositeInput>();
   const trackMatteInputsByTarget = new Map<string, CompositeInput>();
+  let sphericalWorkspace: string | undefined;
+  const ensureSphericalWorkspace = async () => {
+    sphericalWorkspace ??= await mkdtemp(join(tmpdir(), "editkin-spherical-"));
+    return sphericalWorkspace;
+  };
+  try {
   let nextIndex = 2;
+  let sphericalClipIndex = 0;
   for (const segment of videoSegments(plan)) {
     if (segment.clip.layer?.role === "adjustment" || segment.clip.layer?.role === "controller") continue;
     const asset = project.assets.find((candidate) => candidate.id === segment.clip.assetId);
     if (!asset) throw new Error(`找不到視訊素材：${segment.clip.assetId}`);
     const alphaPlan = compileClipAlphaPlan(project, segment.clip, "formal");
-    const input = await addCompositeInput(args, segment.clip, alphaPlan, asset, segment.assetPath, ffprobePath, nextIndex);
+    const isDualFisheyeOsv = asset.spherical?.projection === "dji_osv_dual_fisheye"
+      || asset.spherical?.projection === "dual_fisheye_sbs"
+      || /\.osv$/i.test(segment.assetPath);
+    let effectiveAssetPath = segment.assetPath;
+    let effectiveClip = segment.clip;
+    if (isDualFisheyeOsv) {
+      if (asset.spherical?.stitchedEquirectUri) {
+        effectiveAssetPath = resolveMediaPath(asset.spherical.stitchedEquirectUri, assetBase);
+      } else {
+        const ws = await ensureSphericalWorkspace();
+        const stitchedPath = join(ws, `stitched-${sphericalClipIndex}.mp4`);
+        await stitchDjiOsvToEquirectangular({
+          sourcePath: segment.assetPath,
+          outputPath: stitchedPath,
+          spherical: asset.spherical,
+          seamBlendDegrees: segment.clip.spherical360?.stitchSeamBlendDegrees ?? 6,
+          horizonLock: segment.clip.spherical360?.horizonLock ?? false,
+          startSeconds: segment.clip.sourceStart,
+          durationSeconds: segment.clip.duration,
+          ffmpegPath,
+          ffprobePath,
+          timeoutMs,
+          profile: "master",
+        });
+        effectiveAssetPath = stitchedPath;
+        effectiveClip = { ...segment.clip, sourceStart: 0 };
+      }
+    }
+    const input = await addCompositeInput(args, effectiveClip, alphaPlan, asset, effectiveAssetPath, ffprobePath, nextIndex);
+    // Keep original clip reference so timelineStart / expressions / id stay intact while input uses stitched sourceStart.
+    input.clip = segment.clip;
     if (!input.probe.hasVideo) throw new Error(`視訊片段沒有 video stream：${input.assetPath}`);
+    if (segment.clip.spherical360?.enabled) {
+      const ws = await ensureSphericalWorkspace();
+      input.sphericalPlan = await writeSpherical360SendcmdFile(
+        ws,
+        `s360_${sphericalClipIndex}`,
+        segment.clip.spherical360,
+        plan.width,
+        plan.height,
+        plan.fps,
+        segment.clip.duration,
+      );
+      sphericalClipIndex += 1;
+    }
     nextIndex += 1;
     const pixelMatte = pixelMatteOperation(alphaPlan);
     if (pixelMatte) {
@@ -519,4 +573,7 @@ export async function renderComposite(
     "-t", finite(plan.duration), "-video_track_timescale", "90000", "-movflags", "+faststart", output,
   );
   await runProcess(ffmpegPath, args, timeoutMs);
+  } finally {
+    if (sphericalWorkspace) await rm(sphericalWorkspace, { recursive: true, force: true });
+  }
 }

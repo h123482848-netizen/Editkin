@@ -17,7 +17,7 @@ import type { EditorCommand } from "./domain/commands";
 import { activeVideoClip, alignTime, animatedClipState, createEmptyProject, findCaption, findClip, projectDuration } from "./domain/editGraph";
 import { createUiDemoProject } from "./domain/demo";
 import { dispatchCommandSafely, redo, undo } from "./domain/history";
-import { DEFAULT_CLIP_LAYER, DEFAULT_COLOR, DEFAULT_TRANSFORM, type ClipLayout, type MotionGraphicKind, type MotionGraphicPresetSeed, type NormalizedRect } from "./domain/types";
+import { DEFAULT_CLIP_LAYER, DEFAULT_COLOR, DEFAULT_SPHERICAL_360, DEFAULT_TRANSFORM, type ClipLayout, type MotionGraphicKind, type MotionGraphicPresetSeed, type NormalizedRect } from "./domain/types";
 import { importBrowserMedia, type ImportedBrowserMedia } from "./lib/browserMedia";
 import { canvasResolutionForAsset, isStarterDemo } from "./application/sourceOrientation";
 import { resolveAestheticSystem } from "./application/editkinAesthetic";
@@ -242,6 +242,14 @@ function App() {
     commands.push({ type: "add_clip", clip: {
       id: clipId, assetId: asset.id, trackId, timelineStart, sourceStart: 0, duration: clipDuration, volume: 1,
       transform: { ...DEFAULT_TRANSFORM }, color: { ...DEFAULT_COLOR }, keyframes: [],
+      ...(asset.spherical && !project.scene25d?.enabled ? {
+        spherical360: {
+          ...structuredClone(DEFAULT_SPHERICAL_360),
+          yawDegrees: asset.spherical.initialYawDegrees ?? 0,
+          pitchDegrees: asset.spherical.initialPitchDegrees ?? 0,
+          rollDegrees: asset.spherical.initialRollDegrees ?? 0,
+        },
+      } : {}),
       layout: mode === "pip" ? structuredClone(DEFAULT_PIP_LAYOUT) : undefined,
       layer: { ...DEFAULT_CLIP_LAYER },
     } });
@@ -380,6 +388,14 @@ function App() {
           transform: { ...DEFAULT_TRANSFORM },
           color: { ...DEFAULT_COLOR },
           keyframes: [],
+          ...(imported.asset.spherical && !project.scene25d?.enabled ? {
+            spherical360: {
+              ...structuredClone(DEFAULT_SPHERICAL_360),
+              yawDegrees: imported.asset.spherical.initialYawDegrees ?? 0,
+              pitchDegrees: imported.asset.spherical.initialPitchDegrees ?? 0,
+              rollDegrees: imported.asset.spherical.initialRollDegrees ?? 0,
+            },
+          } : {}),
         } },
       );
       timelineCursor += imported.asset.duration;

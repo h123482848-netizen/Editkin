@@ -20,10 +20,12 @@ import type {
   LayerBlendMode,
   ClipLayerState,
   MediaAsset,
+  MediaSphericalMetadata,
   NativeEffectInstance,
   MotionGraphic,
   MotionTrack,
   MotionTrackPoint,
+  Spherical360Settings,
   TimelineClip,
   TimelineTrack,
   Transform2D,
@@ -61,6 +63,7 @@ export type EditorCommand =
   | { type: "set_scene_25d_settings"; settings: Scene25dSettings }
   | { type: "update_clip_transform_3d"; clipId: string; patch: Partial<Transform3D> }
   | { type: "set_clip_floating_frame"; clipId: string; frame?: FloatingVideoFrame }
+  | { type: "set_clip_spherical_360"; clipId: string; settings?: Spherical360Settings }
   | { type: "configure_particle_simulation"; enabled: boolean }
   | { type: "set_particle_simulation_settings"; settings: ParticleSimulationSettings }
   | { type: "set_clip_color"; clipId: string; patch: Partial<ColorAdjustments> }
@@ -89,6 +92,7 @@ export type EditorCommand =
   | { type: "update_motion_graphic"; graphicId: string; patch: Partial<Omit<MotionGraphic, "schema" | "id">> }
   | { type: "delete_motion_graphic"; graphicId: string }
   | { type: "set_asset_derivatives"; assetId: string; derivatives?: MediaAsset["derivatives"] }
+  | { type: "set_asset_spherical"; assetId: string; spherical?: MediaSphericalMetadata }
   | { type: "set_asset_color_interpretation"; assetId: string; interpretation: InputColorSpace }
   | { type: "set_asset_alpha_mode"; assetId: string; alphaMode: NonNullable<MediaAsset["alphaMode"]> }
   | { type: "set_project_color_management"; patch: Partial<Pick<ColorManagementSettings, "mode" | "outputTransform">> }

@@ -1,4 +1,4 @@
-import type { OpenExrImageSequence } from "../domain/types";
+import type { MediaSphericalMetadata, OpenExrImageSequence } from "../domain/types";
 
 /** Shared data contracts for FFmpeg adapters and delivery implementations. */
 export interface MediaProbe {
@@ -11,6 +11,7 @@ export interface MediaProbe {
   /** Raw ffprobe display-matrix angle (legacy rotate tag if no matrix). */
   displayRotationDegrees?: number;
   hasVideo: boolean;
+  videoStreamCount?: number;
   hasAudio: boolean;
   colorPrimaries?: string;
   colorTransfer?: string;
@@ -22,6 +23,9 @@ export interface MediaProbe {
   codecProfile?: string;
   audioCodecName?: string;
   imageSequence?: OpenExrImageSequence;
+  spherical?: MediaSphericalMetadata;
+  cameraModel?: string;
+  djiColorMode?: "default" | "dlog_m" | "hlg";
   previewPath?: string;
 }
 

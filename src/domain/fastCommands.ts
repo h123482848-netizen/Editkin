@@ -50,6 +50,7 @@ function cloneClip(clip: TimelineClip): TimelineClip {
       transitionOut: clip.creative.transitionOut ? { ...clip.creative.transitionOut } : undefined,
     } : undefined,
     layout: clip.layout ? { crop: { ...clip.layout.crop }, viewport: { ...clip.layout.viewport } } : undefined,
+    spherical360: clip.spherical360 ? structuredClone(clip.spherical360) : undefined,
     layer: clip.layer ? { ...clip.layer, trackMatte: clip.layer.trackMatte ? { ...clip.layer.trackMatte } : undefined } : undefined,
     expressions: clip.expressions ? { ...clip.expressions } : undefined,
     keyframes: clip.keyframes.map((keyframe) => ({ ...keyframe, transform: { ...keyframe.transform }, color: { ...keyframe.color } })),
@@ -113,6 +114,8 @@ function isIndependentClip(clip: TimelineClip, allowLayout = false): boolean {
     && Array.isArray(clip.keyframes)
     && clip.keyframes.length === 0
     && clip.transform3d === undefined
+    && clip.floatingFrame === undefined
+    && clip.spherical360 === undefined
     && clip.creative === undefined
     && (allowLayout || clip.layout === undefined)
     && clip.masks === undefined
@@ -138,7 +141,8 @@ function isOrdinaryImportedAsset(asset: MediaAsset): boolean {
     && (asset.width === undefined || Number.isFinite(asset.width) && asset.width > 0)
     && (asset.height === undefined || Number.isFinite(asset.height) && asset.height > 0)
     && asset.compositionId === undefined
-    && asset.imageSequence === undefined;
+    && asset.imageSequence === undefined
+    && asset.spherical === undefined;
 }
 
 function applyFastAddClip(input: EditProject, command: Extract<EditorCommand, { type: "add_clip" }>): EditProject | undefined {
@@ -344,7 +348,7 @@ export function applyFastCommand(input: EditProject, command: EditorCommand): Ed
     const clip = locateClip(input, command.clipId).clip;
     // Temporal mask/track edits require the shared slice plan and whole-graph
     // validation. Keep the low-allocation path only for independent clips.
-    if (clip.masks?.length || input.motionTracks.some((track) => track.clipId === clip.id)) return undefined;
+    if (clip.masks?.length || clip.spherical360?.keyframes.length || input.motionTracks.some((track) => track.clipId === clip.id)) return undefined;
     return applyFastTrim(input, command);
   }
   return undefined;

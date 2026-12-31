@@ -31,6 +31,65 @@ const floatingVideoFrameSchema = z.strictObject({
   orbit: z.strictObject({ amplitudeDegrees: z.number().finite().min(0).max(30), periodSeconds: z.number().finite().min(2).max(8) }).optional(),
 });
 const easingSchema = z.enum(["linear", "hold", "ease_in", "ease_out", "ease_in_out", "spring_soft"]);
+const djiLensCalibrationSchema = z.strictObject({
+  fx: z.number().finite().positive(),
+  fy: z.number().finite().positive(),
+  cx: z.number().finite(),
+  cy: z.number().finite(),
+  k1: z.number().finite(),
+  k2: z.number().finite(),
+  k3: z.number().finite(),
+  k4: z.number().finite(),
+  k5: z.number().finite().optional(),
+  p1: z.number().finite().optional(),
+  p2: z.number().finite().optional(),
+  width: z.number().finite().positive(),
+  height: z.number().finite().positive(),
+  yawDegrees: z.number().finite(),
+  pitchDegrees: z.number().finite(),
+  rollDegrees: z.number().finite(),
+  extrinsicQuaternion: z.tuple([z.number().finite(), z.number().finite(), z.number().finite(), z.number().finite()]).optional(),
+});
+const mediaSphericalMetadataSchema = z.strictObject({
+  schema: z.literal("editkin.spherical-media/v1"),
+  projection: z.enum(["equirectangular", "dji_osv_dual_fisheye", "dual_fisheye_sbs"]),
+  stereoMode: z.enum(["mono", "top_bottom", "left_right"]),
+  cameraModel: z.string().min(1).max(160).optional(),
+  firmwareVersion: z.string().min(1).max(80).optional(),
+  schemaFile: z.string().min(1).max(160).optional(),
+  colorMode: z.enum(["default", "dlog_m", "hlg"]).optional(),
+  detectedBy: z.enum(["dji_osv_camd", "dji_osv_dual_stream", "spherical_metadata", "manual"]),
+  hasImuTelemetry: z.boolean().optional(),
+  companionLrfUri: z.string().min(1).optional(),
+  stitchedEquirectUri: z.string().min(1).optional(),
+  lenses: z.tuple([djiLensCalibrationSchema, djiLensCalibrationSchema]).optional(),
+  rearStreamIndex: z.number().int().nonnegative().optional(),
+  frontStreamIndex: z.number().int().nonnegative().optional(),
+  initialYawDegrees: z.number().finite().min(-360).max(360).optional(),
+  initialPitchDegrees: z.number().finite().min(-360).max(360).optional(),
+  initialRollDegrees: z.number().finite().min(-360).max(360).optional(),
+});
+const spherical360KeyframeSchema = z.strictObject({
+  id: z.string().min(1).max(160),
+  time: z.number().finite().nonnegative(),
+  yawDegrees: z.number().finite().min(-360).max(360),
+  pitchDegrees: z.number().finite().min(-90).max(90),
+  rollDegrees: z.number().finite().min(-180).max(180),
+  fovDegrees: z.number().finite().min(20).max(150),
+  easing: easingSchema,
+});
+const spherical360SettingsSchema = z.strictObject({
+  schema: z.literal("editkin.spherical-360/v1"),
+  enabled: z.boolean(),
+  outputProjection: z.enum(["rectilinear", "stereographic", "fisheye", "pannini", "equirectangular"]),
+  yawDegrees: z.number().finite().min(-360).max(360),
+  pitchDegrees: z.number().finite().min(-90).max(90),
+  rollDegrees: z.number().finite().min(-180).max(180),
+  fovDegrees: z.number().finite().min(20).max(150),
+  horizonLock: z.boolean(),
+  stitchSeamBlendDegrees: z.number().finite().min(0).max(30).optional(),
+  keyframes: z.array(spherical360KeyframeSchema).max(64),
+});
 const scene25dCameraKeyframeSchema = z.object({
   id: z.string(), time: z.number().finite().positive(), position: finiteVec3Schema, target: finiteVec3Schema,
   verticalFovDegrees: z.number().finite(), easing: easingSchema,
@@ -248,6 +307,7 @@ const assetSchema = z.object({
   rightsBasis: z.string().optional(), distributionScope: z.string().optional(),
   alphaMode: z.enum(["auto", "opaque", "straight", "premultiplied"]).optional(),
   imageSequence: openExrImageSequenceSchema.optional(),
+  spherical: mediaSphericalMetadataSchema.optional(),
   color: z.object({
     primaries: z.string().optional(), transfer: z.string().optional(), matrix: z.string().optional(), range: z.string().optional(),
     interpretation: z.enum(["auto", "rec709", "linear_rec709", "srgb", "hlg", "pq", "acescct", "apple_log", "arri_logc3", "arri_logc4", "bmd_film_gen5", "canon_log2", "canon_log3", "dji_dlog", "panasonic_vlog", "red_log3g10", "sony_slog3_cine", "log_unresolved"]),
@@ -261,7 +321,7 @@ const chromaKeySchema = z.object({
 });
 const clipSchema = z.object({
   id: z.string(), assetId: z.string(), trackId: z.string(), timelineStart: z.number(), sourceStart: z.number(), duration: z.number(),
-  volume: z.number(), transform: transformSchema, transform3d: transform3dSchema.optional(), floatingFrame: floatingVideoFrameSchema.optional(), color: colorSchema, keyframes: z.array(keyframeSchema), creative: clipCreativeSchema.optional(), layout: clipLayoutSchema.optional(), masks: z.array(clipMaskSchema).optional(), chromaKey: chromaKeySchema.optional(),
+  volume: z.number(), transform: transformSchema, transform3d: transform3dSchema.optional(), floatingFrame: floatingVideoFrameSchema.optional(), spherical360: spherical360SettingsSchema.optional(), color: colorSchema, keyframes: z.array(keyframeSchema), creative: clipCreativeSchema.optional(), layout: clipLayoutSchema.optional(), masks: z.array(clipMaskSchema).optional(), chromaKey: chromaKeySchema.optional(),
   layer: clipLayerSchema.optional(), expressions: clipExpressionsSchema.optional(),
 });
 const captionSchema = z.object({
@@ -482,6 +542,7 @@ export const editorCommandSchema: z.ZodType<EditorCommand> = z.lazy(() => z.disc
   z.object({ type: z.literal("set_scene_25d_settings"), settings: scene25dSchema }),
   z.object({ type: z.literal("update_clip_transform_3d"), clipId: z.string(), patch: transform3dSchema.partial() }),
   z.object({ type: z.literal("set_clip_floating_frame"), clipId: z.string(), frame: floatingVideoFrameSchema.optional() }),
+  z.object({ type: z.literal("set_clip_spherical_360"), clipId: z.string(), settings: spherical360SettingsSchema.optional() }),
   z.object({ type: z.literal("configure_particle_simulation"), enabled: z.boolean() }),
   z.object({ type: z.literal("set_particle_simulation_settings"), settings: particleSimulationSchema }),
   z.object({ type: z.literal("set_clip_color"), clipId: z.string(), patch: rawColorSchema.partial() }),
@@ -518,6 +579,7 @@ export const editorCommandSchema: z.ZodType<EditorCommand> = z.lazy(() => z.disc
   z.object({ type: z.literal("update_motion_graphic"), graphicId: z.string(), patch: motionGraphicBaseSchema.omit({ schema: true, id: true }).partial() }),
   z.object({ type: z.literal("delete_motion_graphic"), graphicId: z.string() }),
   z.object({ type: z.literal("set_asset_derivatives"), assetId: z.string(), derivatives: derivativesSchema.optional() }),
+  z.object({ type: z.literal("set_asset_spherical"), assetId: z.string(), spherical: mediaSphericalMetadataSchema.optional() }),
   z.object({ type: z.literal("set_asset_color_interpretation"), assetId: z.string(), interpretation: z.enum(["auto", "rec709", "linear_rec709", "srgb", "hlg", "pq", "acescct", "apple_log", "arri_logc3", "arri_logc4", "bmd_film_gen5", "canon_log2", "canon_log3", "dji_dlog", "panasonic_vlog", "red_log3g10", "sony_slog3_cine", "log_unresolved"]) }),
   z.object({ type: z.literal("set_asset_alpha_mode"), assetId: z.string(), alphaMode: z.enum(["auto", "opaque", "straight", "premultiplied"]) }),
   z.object({ type: z.literal("set_project_color_management"), patch: z.object({ mode: z.enum(["rec709", "aces2"]), outputTransform: z.enum(["rec709_sdr", "p3d65_sdr", "rec2100_hlg_1000", "rec2100_pq_1000"]) }).partial() }),

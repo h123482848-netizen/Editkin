@@ -311,6 +311,16 @@ export function EditorShell(props: EditorShellProps) {
             playing={playing}
             onPlayingChange={setPlaying}
             onPlayheadChange={(time) => setPlayhead(Math.max(0, Math.min(duration, time)))}
+            onSpherical360Look={(clipId, patch) => {
+              const target = project.tracks.flatMap((track) => track.clips).find((clip) => clip.id === clipId);
+              if (!target?.spherical360) return;
+              const localTime = Math.max(0, Math.min(target.duration, playhead - target.timelineStart));
+              const kfIdx = target.spherical360.keyframes.findIndex((kf) => Math.abs(kf.time - localTime) < 0.5 / Math.max(1, project.fps));
+              const nextSettings = kfIdx >= 0
+                ? { ...target.spherical360, keyframes: target.spherical360.keyframes.map((kf, i) => (i === kfIdx ? { ...kf, ...patch } : kf)) }
+                : { ...target.spherical360, ...patch };
+              runCommand({ type: "set_clip_spherical_360", clipId, settings: nextSettings });
+            }}
           /></Suspense>
           <Suspense fallback={null}><EditingProfilePicker
             profile={project.editorialProfile}
@@ -376,6 +386,9 @@ export function EditorShell(props: EditorShellProps) {
           }}
           onSetFloatingFrame={(frame) => {
             if (selectedClip) runCommand({ type: "set_clip_floating_frame", clipId: selectedClip.id, frame }, frame ? "已套用可編輯浮空影片框。" : "已移除浮空影片框。");
+          }}
+          onSetSpherical360={(settings) => {
+            if (selectedClip) runCommand({ type: "set_clip_spherical_360", clipId: selectedClip.id, settings }, settings?.enabled ? "已更新 360° 全景取景設定；預覽與輸出會套用同一運鏡。" : "已關閉 360° 全景取景。");
           }}
           portraitCanvas={project.height > project.width}
           onApplyFloatingScene={(preset) => {

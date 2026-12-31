@@ -119,6 +119,11 @@ function commandInternal(project: EditProject, command: EditorCommand, context?:
       clip.floatingFrame = command.frame ? structuredClone(command.frame) : undefined;
       break;
     }
+    case "set_clip_spherical_360": {
+      const clip = findClip(project, command.clipId);
+      clip.spherical360 = command.settings ? structuredClone(command.settings) : undefined;
+      break;
+    }
     case "configure_particle_simulation": {
       if (!command.enabled) {
         project.particleSimulation = undefined;
@@ -385,6 +390,11 @@ function commandInternal(project: EditProject, command: EditorCommand, context?:
     case "set_asset_derivatives": {
       const asset = findAsset(project, command.assetId);
       asset.derivatives = command.derivatives ? { ...command.derivatives } : undefined;
+      break;
+    }
+    case "set_asset_spherical": {
+      const asset = findAsset(project, command.assetId);
+      asset.spherical = command.spherical ? structuredClone(command.spherical) : undefined;
       break;
     }
     case "set_asset_color_interpretation": {

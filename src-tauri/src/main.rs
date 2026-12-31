@@ -2401,8 +2401,8 @@ async fn pick_media(app: AppHandle) -> Result<Vec<PickedMedia>, String> {
         .add_filter(
             "媒體素材",
             &[
-                "mp4", "mov", "mkv", "webm", "m4v", "mp3", "wav", "m4a", "aac", "flac", "png",
-                "jpg", "jpeg", "webp", "exr", "json",
+                "mp4", "mov", "mkv", "webm", "m4v", "osv", "lrf", "mp3", "wav", "m4a", "aac",
+                "flac", "png", "jpg", "jpeg", "webp", "exr", "json",
             ],
         )
         .pick_files()
@@ -2417,8 +2417,8 @@ fn supported_media_path(path: &Path) -> bool {
         .unwrap_or_default()
         .to_ascii_lowercase();
     [
-        "mp4", "mov", "mkv", "webm", "m4v", "mp3", "wav", "m4a", "aac", "flac", "png", "jpg",
-        "jpeg", "webp", "exr", "json",
+        "mp4", "mov", "mkv", "webm", "m4v", "osv", "lrf", "mp3", "wav", "m4a", "aac", "flac",
+        "png", "jpg", "jpeg", "webp", "exr", "json",
     ]
     .contains(&extension.as_str())
 }
@@ -2486,9 +2486,15 @@ async fn import_media_path_bufs(
     for (index, path) in selected.iter().enumerate() {
         let path_string = path.to_string_lossy().to_string();
         allow_path(app, &path_string)?;
-        let (kind, interpretation, alpha_mode) = imported_media_defaults(path);
+        let (kind, default_interpretation, alpha_mode) = imported_media_defaults(path);
         let probe = probes.get(index).ok_or("inspect_media_batch 長度不符")?;
         let image_sequence = probe.get("imageSequence").filter(|value| !value.is_null());
+        let spherical = probe.get("spherical").filter(|value| !value.is_null());
+        let interpretation = match probe.get("djiColorMode").and_then(Value::as_str) {
+            Some("dlog_m") if default_interpretation == "auto" => "dji_dlog",
+            Some("hlg") if default_interpretation == "auto" => "hlg",
+            _ => default_interpretation,
+        };
         let duration = if image_sequence.is_some() {
             probe.get("duration").and_then(Value::as_f64).unwrap_or(0.0)
         } else if kind == "image" {
@@ -2521,7 +2527,8 @@ async fn import_media_path_bufs(
             "duration": duration,
             "alphaMode": alpha_mode,
             "color": color,
-            "imageSequence": image_sequence
+            "imageSequence": image_sequence,
+            "spherical": spherical
         });
         append_media_dimensions(&mut asset, probe);
         if image_sequence.is_none() {
@@ -2529,6 +2536,12 @@ async fn import_media_path_bufs(
                 .as_object_mut()
                 .expect("imported media asset is always an object")
                 .remove("imageSequence");
+        }
+        if spherical.is_none() {
+            asset
+                .as_object_mut()
+                .expect("imported media asset is always an object")
+                .remove("spherical");
         }
         result.push(PickedMedia {
             asset,
@@ -2549,7 +2562,7 @@ async fn pick_batch_media(
     }
     let selected = FileDialog::new()
         .set_title("選取要批量自動剪輯的新影片")
-        .add_filter("影片素材", &["mp4", "mov", "mkv", "webm", "m4v"])
+        .add_filter("影片素材", &["mp4", "mov", "mkv", "webm", "m4v", "osv", "lrf"])
         .pick_files()
         .unwrap_or_default();
     if selected.is_empty() {

@@ -19,6 +19,7 @@ import { useNativeAudioPreviewPlayback, type NativeAudioTransportState } from ".
 import "./captionPreview.css";
 
 const MotionOverlay = lazy(() => import("./MotionOverlay"));
+const Spherical360PreviewMedia = lazy(() => import("./Spherical360PreviewMedia"));
 
 function cssBlendMode(mode: LayerBlendMode): CSSProperties["mixBlendMode"] {
   const map: Record<LayerBlendMode, CSSProperties["mixBlendMode"]> = {
@@ -129,9 +130,10 @@ interface PreviewProps {
   playing: boolean;
   onPlayingChange: (playing: boolean) => void;
   onPlayheadChange: (time: number) => void;
+  onSpherical360Look?: (clipId: string, patch: { yawDegrees?: number; pitchDegrees?: number; fovDegrees?: number }) => void;
 }
 
-export function Preview({ onRebuildPreview, previewRepair, layers, audioLayers, projectWidth, projectHeight, playhead, projectDuration, projectFps, captions, captionStyle, project, gpuPreviewUrl, nativeGpuPreview = false, gpuPreviewAdmission, gpuPreviewFallbackReason, gpuPreviewAdmissionDiagnostic, autonomousGpuPlayback = false, nativeGpuPlaybackPreparing = false, seekRevision, onPlaybackClock, onAudioTransportChange, nativeEffectPreviewReadyClipIds = [], nativeEffectPreviewPendingClipIds = [], nativeEffectPreviewErrors = {}, onNativeSurfaceBoundsChange, trackingSelectionEnabled = false, trackingSelection, onTrackingSelectionChange, playing, onPlayingChange, onPlayheadChange }: PreviewProps) {
+export function Preview({ onRebuildPreview, previewRepair, layers, audioLayers, projectWidth, projectHeight, playhead, projectDuration, projectFps, captions, captionStyle, project, gpuPreviewUrl, nativeGpuPreview = false, gpuPreviewAdmission, gpuPreviewFallbackReason, gpuPreviewAdmissionDiagnostic, autonomousGpuPlayback = false, nativeGpuPlaybackPreparing = false, seekRevision, onPlaybackClock, onAudioTransportChange, nativeEffectPreviewReadyClipIds = [], nativeEffectPreviewPendingClipIds = [], nativeEffectPreviewErrors = {}, onNativeSurfaceBoundsChange, trackingSelectionEnabled = false, trackingSelection, onTrackingSelectionChange, playing, onPlayingChange, onPlayheadChange, onSpherical360Look }: PreviewProps) {
   // CSS/Canvas fallback cannot represent linear-light gains, including nested and future keyframes.
   const hasWb = (clip: ActivePreviewLayer["clip"]) => [clip.color, ...clip.keyframes.map(k => k.color)].some(color =>
     [color.whiteBalanceRed ?? 0, color.whiteBalanceGreen ?? 0, color.whiteBalanceBlue ?? 0].some(value => value !== 0));
@@ -476,6 +478,29 @@ export function Preview({ onRebuildPreview, previewRepair, layers, audioLayers, 
                 </div>
               </div>
             </div>;
+          }
+          if (displayClip.spherical360?.enabled) {
+            return <Suspense key={`${clip.id}:${source}:s360`} fallback={null}>
+              <Spherical360PreviewMedia
+                asset={asset}
+                source={source}
+                settings={displayClip.spherical360}
+                localTime={localTime}
+                projectFps={displayProject.fps}
+                projectWidth={displayProject.width}
+                projectHeight={displayProject.height}
+                className="preview-layer"
+                style={style}
+                muted={nativeAudio.mode === "native" || clip.volume <= 0}
+                playing={playing}
+                videoRef={(node) => { if (node) mediaRefs.current.set(clip.id, node); else mediaRefs.current.delete(clip.id); }}
+                imageRef={(node) => { if (node) imageRefs.current.set(clip.id, node); else imageRefs.current.delete(clip.id); }}
+                onMediaError={(error) => failMedia(clip.id, source, asset.name, error)}
+                onMediaLoaded={(video) => { if (video) videoLoaded(clip.id, source, asset, video); else clearMediaFailure(clip.id, source); }}
+                onInteractiveLook={onSpherical360Look ? (patch) => onSpherical360Look(displayClip.id, patch) : undefined}
+                testId={testId}
+              />
+            </Suspense>;
           }
           if (displayClip.layout) {
             const { crop, viewport } = displayClip.layout;

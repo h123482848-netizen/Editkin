@@ -3,6 +3,7 @@ import { createReadStream } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
 import { dirname, extname, join } from "node:path";
 import { probeMedia, type MediaProbe } from "../render/ffmpeg";
+import { inspectDjiOrSphericalContainer } from "../render/djiOsvParser";
 import { mediaProbeForDisplay } from "../render/mediaDisplayGeometry";
 import { assertLocalMediaPath } from "../shared/localMediaPath";
 
@@ -69,5 +70,13 @@ async function inspectOpenExrSequence(path: string): Promise<MediaProbe> {
 export async function inspectMedia(path: string, ffprobePath?: string): Promise<MediaProbe> {
   assertLocalMediaPath(path);
   if (extname(path).toLowerCase() === ".json") return inspectOpenExrSequence(path);
-  return mediaProbeForDisplay(await probeMedia(path, ffprobePath));
+  const probed = mediaProbeForDisplay(await probeMedia(path, ffprobePath));
+  const container = await inspectDjiOrSphericalContainer(path, probed.videoStreamCount ?? 1);
+  const spherical = container.spherical ?? probed.spherical;
+  return {
+    ...probed,
+    ...(spherical ? { spherical } : {}),
+    ...(container.cameraModel ? { cameraModel: container.cameraModel } : {}),
+    ...(container.djiColorMode ? { djiColorMode: container.djiColorMode } : {}),
+  };
 }

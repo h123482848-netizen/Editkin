@@ -5,7 +5,7 @@ import { LOOK_PRESETS, TEXT_STYLE_PRESETS, TRANSITION_PRESETS } from "../creativ
 import { initializeWave2Registry, mediaFrameLayout } from "../creative/wave2Registry";
 import { initializeStudioCreativeAssets, STUDIO_MOTION_ASSETS } from "../creative/studioAssets";
 import type { PluginRegistrySummary } from "../desktop/types";
-import type { CaptionCue, CaptionStyle, ChromaKeySettings, ClipCreativeState, ClipExpressionProperty, ClipLayout, ClipMask, ClipLayerState, ColorAdjustments, FloatingVideoFrame, HaoExpressionSource, KeyframeEasing, MaskShapeKind, MediaAsset, MotionGraphic, MotionGraphicKind, MotionGraphicPresetSeed, MotionTrack, NativeEffectInstance, NormalizedRect, ParticleSimulationSettings, Scene25dSettings, TimelineClip, TimelineTrack, Transform2D, Transform3D } from "../domain/types";
+import type { CaptionCue, CaptionStyle, ChromaKeySettings, ClipCreativeState, ClipExpressionProperty, ClipLayout, ClipMask, ClipLayerState, ColorAdjustments, FloatingVideoFrame, HaoExpressionSource, KeyframeEasing, MaskShapeKind, MediaAsset, MotionGraphic, MotionGraphicKind, MotionGraphicPresetSeed, MotionTrack, NativeEffectInstance, NormalizedRect, ParticleSimulationSettings, Scene25dSettings, Spherical360Settings, TimelineClip, TimelineTrack, Transform2D, Transform3D } from "../domain/types";
 import type { MotionClipPresetId } from "../motion/motionClipPresets";
 import type { FloatingFrameScenePresetId } from "../motion/floatingFrameScenes";
 import { formatTime } from "../lib/format";
@@ -21,6 +21,7 @@ import "./displayType.css";
 
 const MotionStudio = lazy(() => import("./MotionStudio"));
 const MaskStudio = lazy(() => import("./MaskStudio"));
+const Spherical360Studio = lazy(() => import("./Spherical360Studio"));
 
 const PIP_PRESETS: Array<{ name: string; layout: ClipLayout }> = [
   { name: "右上角", layout: { crop: { x: 0, y: 0, width: 1, height: 1 }, viewport: { x: 0.66, y: 0.06, width: 0.29, height: 0.29 } } },
@@ -59,6 +60,7 @@ interface InspectorProps {
   onScene25dChange: (settings: Scene25dSettings) => void;
   onTransform3dChange: (patch: Partial<Transform3D>) => void;
   onSetFloatingFrame?: (frame?: FloatingVideoFrame) => void;
+  onSetSpherical360?: (settings?: Spherical360Settings) => void;
   onApplyFloatingScene?: (preset: FloatingFrameScenePresetId) => void;
   portraitCanvas?: boolean;
   onApplyClipMotionPreset?: (preset: MotionClipPresetId) => void;
@@ -108,7 +110,7 @@ interface InspectorProps {
   pluginRegistry?: PluginRegistrySummary;
 }
 
-export function Inspector({ playhead, projectFps, clip, asset, previewSource, caption, captionStyle, tracks, canTransitionIn, canTransitionOut, onMove, onTrackChange, onVolumeChange, onTrimStart, onTrimEnd, onTransformChange, scene25d, onScene25dToggle, onScene25dChange, onTransform3dChange, onSetFloatingFrame, onApplyFloatingScene, portraitCanvas, onApplyClipMotionPreset, particleSimulation, onParticleSimulationToggle, onParticleSimulationChange, onLayerChange, onExpressionChange, onMediaFrameApply, onColorChange, onCreativeChange, onNativeEffectAdd, onNativeEffectUpdate, onNativeEffectReorder, onNativeEffectRemove, onAddKeyframe, onKeyframeEasingChange, onDeleteKeyframe, motionTracks, trackingBusy, trackingSelectionActive, trackingSelection, onBeginMotionTrack, onCorrectMotionTrack, onDeleteMotionTrack, onAddMotionGraphic, motionGraphics, onUpdateMotionGraphic, onDeleteMotionGraphic, onCaptionChange, onCaptionStyleChange, onCaptionStylePatch, onOpenColorWorkspace, onAddCaption, onMakePictureInPicture, onAddMask, onUpdateMask, onDeleteMask, onBindMaskTrack, onSetMaskKeyframe, onFreezeMask, onAutoRotoMask, onQuickAutoRoto, onChromaKeyChange, autoRotoBusy, autoRotoRuntimeStatus, pluginRegistry }: InspectorProps) {
+export function Inspector({ playhead, projectFps, clip, asset, previewSource, caption, captionStyle, tracks, canTransitionIn, canTransitionOut, onMove, onTrackChange, onVolumeChange, onTrimStart, onTrimEnd, onTransformChange, scene25d, onScene25dToggle, onScene25dChange, onTransform3dChange, onSetFloatingFrame, onSetSpherical360, onApplyFloatingScene, portraitCanvas, onApplyClipMotionPreset, particleSimulation, onParticleSimulationToggle, onParticleSimulationChange, onLayerChange, onExpressionChange, onMediaFrameApply, onColorChange, onCreativeChange, onNativeEffectAdd, onNativeEffectUpdate, onNativeEffectReorder, onNativeEffectRemove, onAddKeyframe, onKeyframeEasingChange, onDeleteKeyframe, motionTracks, trackingBusy, trackingSelectionActive, trackingSelection, onBeginMotionTrack, onCorrectMotionTrack, onDeleteMotionTrack, onAddMotionGraphic, motionGraphics, onUpdateMotionGraphic, onDeleteMotionGraphic, onCaptionChange, onCaptionStyleChange, onCaptionStylePatch, onOpenColorWorkspace, onAddCaption, onMakePictureInPicture, onAddMask, onUpdateMask, onDeleteMask, onBindMaskTrack, onSetMaskKeyframe, onFreezeMask, onAutoRotoMask, onQuickAutoRoto, onChromaKeyChange, autoRotoBusy, autoRotoRuntimeStatus, pluginRegistry }: InspectorProps) {
   initializeStudioCreativeAssets();
   const wave2 = initializeWave2Registry();
   const [motionStudioOpened, setMotionStudioOpened] = useState(false);
@@ -184,8 +186,20 @@ export function Inspector({ playhead, projectFps, clip, asset, previewSource, ca
         <div className="inspector-body">
           <div className="selected-card">
             <div className="selected-icon">▶</div>
-            <div><strong>{asset.name}</strong><span>影片片段 · {formatTime(clip.duration)}</span></div>
+            <div><strong>{asset.name}</strong><span>{asset.spherical ? "360° 全景片段" : "影片片段"} · {formatTime(clip.duration)}</span></div>
           </div>
+          {onSetSpherical360 && ["video", "image"].includes(asset.kind) && !asset.compositionId && (
+            <Suspense fallback={null}>
+              <Spherical360Studio
+                asset={asset}
+                clip={clip}
+                playhead={playhead}
+                projectFps={projectFps}
+                disabledReason={scene25d?.enabled ? "請先退出 2.5D 場景，再啟用 360° 全景取景。" : clip.floatingFrame ? "請先移除浮空影片框，再啟用 360° 全景取景。" : undefined}
+                onChange={onSetSpherical360}
+              />
+            </Suspense>
+          )}
           <details className="inspector-section professional-engine-tools" data-testid="professional-engine-tools" open={engineToolsOpened} onToggle={(event) => setEngineToolsOpened(event.currentTarget.open)}>
             <summary>進階特效 <small>2.5D 場景、景深與粒子模擬</small></summary>
             <div className="professional-engine-tools-body">

@@ -460,6 +460,10 @@ export function buildEngineRenderGraph(project: EditProject, options: EngineGrap
   if (project.tracks.some(track => track.clips.some(clip => clip.floatingFrame))) {
     throw new Error("浮空影片框尚未進入原生 EngineGraph；請使用 Editkin 的正式 FFmpeg 合成路徑");
   }
+  if (project.tracks.some(track => track.clips.some(clip => clip.spherical360?.enabled))
+    || project.assets.some(asset => asset.spherical?.projection === "dji_osv_dual_fisheye" || asset.spherical?.projection === "dual_fisheye_sbs")) {
+    throw new Error("360° 全景與 DJI .OSV 取景尚未進入原生 EngineGraph；請使用 Editkin 的正式 FFmpeg 360° 合成路徑");
+  }
   if (options.rec709PrimaryVersion !== undefined && ![1, 2].includes(options.rec709PrimaryVersion)) throw new Error("Unsupported Rec.709 primary processor version");
   const visibleClips = project.tracks.filter((track) => track.kind === "video" && !track.muted).flatMap((track) => track.clips);
   // Never turn an invalidated authored matte into an unmasked executable graph.

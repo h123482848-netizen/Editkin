@@ -1,4 +1,6 @@
 import type { ProductAutoRotoRouteReceipt } from "./autoRotoProductReceipt";
+import type { MediaSphericalMetadata, Spherical360Settings } from "./spherical360";
+export * from "./spherical360";
 
 export type AssetKind = "video" | "audio" | "image";
 export type TrackKind = "video" | "audio" | "caption";
@@ -49,6 +51,8 @@ export interface TimelineClip {
   transform3d?: Transform3D;
   /** Editable perspective video card rendered from this clip's live source. */
   floatingFrame?: FloatingVideoFrame;
+  /** Editable 360° spherical reframing / projection controls (supports DJI .OSV & stitched 2:1 360° MP4). */
+  spherical360?: Spherical360Settings;
   color: ColorAdjustments;
   keyframes: ClipKeyframe[];
   creative?: ClipCreativeState;
@@ -184,6 +188,8 @@ export interface MediaAsset {
   alphaMode?: SourceAlphaMode;
   /** A verified frame-sequence manifest. `uri` points at the manifest, not a single frame. */
   imageSequence?: OpenExrImageSequence;
+  /** Panoramic / 360° metadata (DJI .OSV dual-fisheye calibration, stitched equirectangular tags, IMU flag). */
+  spherical?: MediaSphericalMetadata;
   color?: MediaColorMetadata;
   derivatives?: MediaDerivatives;
   /** Points at an in-project composition. Its URI remains a stable virtual URI

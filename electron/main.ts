@@ -6,6 +6,7 @@ import type { AgentTarget } from "../src/application/agentSetup";
 import { compactPluginRegistry, compilePluginCommands, discoverInstalledPlugins, findInstalledCapability } from "../src/plugins/registry";
 import { exportVideo } from "../src/application/exportVideo";
 import { inspectMedia } from "../src/application/inspectMedia";
+import { buildMediaAssetFromProbe } from "../src/application/spherical360Service";
 import { generateMediaDerivatives } from "../src/application/mediaDerivatives";
 import { analyzeSmartCut } from "../src/application/smartCut";
 import { transcribeAutomaticCaptions } from "../src/application/automaticCaptions";
@@ -144,7 +145,7 @@ function registerIpc() {
       title: "匯入影片、聲音或圖片",
       properties: ["openFile", "multiSelections"],
       filters: [
-        { name: "媒體素材", extensions: ["mp4", "mov", "mkv", "webm", "m4v", "mp3", "wav", "m4a", "aac", "flac", "png", "jpg", "jpeg", "webp"] },
+        { name: "媒體素材", extensions: ["mp4", "mov", "mkv", "webm", "m4v", "osv", "lrf", "mp3", "wav", "m4a", "aac", "flac", "png", "jpg", "jpeg", "webp"] },
       ],
     });
     if (result.canceled) return [];
@@ -152,17 +153,13 @@ function registerIpc() {
     return Promise.all(result.filePaths.map(async (path, index) => {
       const kind = /\.(png|jpe?g|webp)$/i.test(path) ? "image" : /\.(mp3|wav|m4a|aac|flac)$/i.test(path) ? "audio" : "video";
       const probed = await inspectMedia(path, paths.ffprobe);
-      const metadata = kind === "image" ? { ...probed, duration: 5 } : probed;
+      const asset = buildMediaAssetFromProbe(path, probed, {
+        id: `asset-${Date.now()}-${index}`,
+        kind,
+        name: path.split(/[\\/]/).at(-1) ?? path,
+      });
       return {
-        asset: {
-          id: `asset-${Date.now()}-${index}`,
-          name: path.split(/[\\/]/).at(-1) ?? path,
-          kind,
-          uri: path,
-          duration: metadata.duration,
-          width: metadata.width,
-          height: metadata.height,
-        },
+        asset,
         previewUrl: mediaUrl(path),
       };
     }));

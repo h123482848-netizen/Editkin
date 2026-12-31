@@ -15,6 +15,7 @@ import { applySmartCutToClip } from "./smartCut";
 import { sliceClipVisuals } from "./clipSlicing";
 import { applyFastCommand } from "./fastCommands";
 import type { EditorCommand } from "./commandTypes";
+import { evaluateSpherical360Pose } from "./spherical360";
 
 export function applyTimelineCommand(project: EditProject, command: EditorCommand): boolean {
   switch (command.type) {
@@ -162,6 +163,8 @@ export function applyTimelineCommand(project: EditProject, command: EditorComman
         { clipId: command.newClipId, start: leftDuration, end: clip.duration },
       ]);
       const splitState = animatedClipState(clip, leftDuration);
+      const originalSpherical360 = clip.spherical360 ? structuredClone(clip.spherical360) : undefined;
+      const splitSphericalPose = originalSpherical360 ? evaluateSpherical360Pose(originalSpherical360, leftDuration, project.fps) : undefined;
       const originalKeyframes = structuredClone(clip.keyframes);
       const originalCreative = structuredClone(clip.creative);
       clip.duration = leftDuration;
@@ -180,6 +183,19 @@ export function applyTimelineCommand(project: EditProject, command: EditorComman
         });
       }
       clip.keyframes = leftKeyframes;
+      if (originalSpherical360 && splitSphericalPose) {
+        const leftSphericalKeyframes = originalSpherical360.keyframes.filter((kf) => kf.time <= leftDuration).map((kf) => ({ ...kf }));
+        if (originalSpherical360.keyframes.some((kf) => kf.time > leftDuration)
+          && !leftSphericalKeyframes.some((kf) => Math.abs(kf.time - leftDuration) <= 1e-6)) {
+          leftSphericalKeyframes.push({
+            id: `${clip.id}-360-split-${command.newClipId}`,
+            time: leftDuration,
+            ...splitSphericalPose,
+            easing: "linear",
+          });
+        }
+        clip.spherical360 = { ...structuredClone(originalSpherical360), keyframes: leftSphericalKeyframes };
+      }
       const right: TimelineClip = {
         ...clip,
         id: command.newClipId,
@@ -189,6 +205,15 @@ export function applyTimelineCommand(project: EditProject, command: EditorComman
         masks: rightMasks,
         transform: splitState.transform,
         color: splitState.color,
+        spherical360: originalSpherical360 && splitSphericalPose ? {
+          ...structuredClone(originalSpherical360),
+          yawDegrees: splitSphericalPose.yawDegrees,
+          pitchDegrees: splitSphericalPose.pitchDegrees,
+          rollDegrees: splitSphericalPose.rollDegrees,
+          fovDegrees: splitSphericalPose.fovDegrees,
+          keyframes: originalSpherical360.keyframes.filter((kf) => kf.time > leftDuration)
+            .map((kf) => ({ ...kf, id: `${command.newClipId}-${kf.id}`, time: alignTime(kf.time - leftDuration, project.fps) })),
+        } : undefined,
         creative: originalCreative ? {
           ...originalCreative,
           effectPresetIds: [...originalCreative.effectPresetIds],
@@ -273,6 +298,7 @@ export function applyTimelineCommand(project: EditProject, command: EditorComman
         throw new EditGraphError("裁掉長度必須大於 0 且小於片段時長");
       }
       const trimState = animatedClipState(clip, seconds);
+      const trimSphericalPose = clip.spherical360 ? evaluateSpherical360Pose(clip.spherical360, seconds, project.fps) : undefined;
       const [masks] = sliceClipVisuals(project, clip, [{ clipId: clip.id, start: seconds, end: clip.duration }]);
       clip.masks = masks;
       clip.sourceStart = alignTime(clip.sourceStart + seconds, project.fps);
@@ -283,6 +309,14 @@ export function applyTimelineCommand(project: EditProject, command: EditorComman
       clip.color = trimState.color;
       clip.keyframes = clip.keyframes.filter((keyframe) => keyframe.time > seconds)
         .map((keyframe) => ({ ...keyframe, time: alignTime(keyframe.time - seconds, project.fps), transform: { ...keyframe.transform }, color: { ...keyframe.color } }));
+      if (clip.spherical360 && trimSphericalPose) {
+        clip.spherical360 = {
+          ...clip.spherical360,
+          ...trimSphericalPose,
+          keyframes: clip.spherical360.keyframes.filter((kf) => kf.time > seconds)
+            .map((kf) => ({ ...kf, time: alignTime(kf.time - seconds, project.fps) })),
+        };
+      }
       break;
     }
     case "trim_clip_end": {
@@ -297,6 +331,12 @@ export function applyTimelineCommand(project: EditProject, command: EditorComman
       if (clip.creative?.transitionIn && clip.creative.transitionIn.duration > clip.duration) clip.creative.transitionIn.duration = clip.duration;
       if (clip.creative?.transitionOut && clip.creative.transitionOut.duration > clip.duration) clip.creative.transitionOut.duration = clip.duration;
       clip.keyframes = clip.keyframes.filter((keyframe) => keyframe.time <= clip.duration);
+      if (clip.spherical360) {
+        clip.spherical360 = {
+          ...clip.spherical360,
+          keyframes: clip.spherical360.keyframes.filter((kf) => kf.time <= clip.duration),
+        };
+      }
       break;
     }
     case "set_clip_volume": {

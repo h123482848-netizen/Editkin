@@ -41,6 +41,7 @@ import { registerRotoKeyerAutopilotTools } from "./rotoKeyerAutopilotTools";
 import { registerMontageTools } from "./montageTools";
 import { registerAutoColorTools } from "./autoColorTools";
 import { registerRemoteOnboardingTools } from "./remoteOnboardingTools";
+import { registerSpherical360Tools } from "./spherical360Tools";
 import { creativePackRoot, errorResult, personalMusicRoot, personalVisualRoot, textResult } from "./toolRuntime";
 import {
   applyProjectCommands,
@@ -91,6 +92,7 @@ export function createServerForEnvironment(environment: NodeJS.ProcessEnv): McpS
   registerMontageTools(server);
   registerAutoColorTools(server);
   registerRemoteOnboardingTools(server);
+  registerSpherical360Tools(server);
 
   server.registerTool("list_creative_presets", {
     description: "列出 Editkin 可輸出的調色、特效、轉場、字幕、動態圖文、2D 片段動態、2.5D 浮空影片框與鏡頭語言 presets。動態圖文回低 Token 索引；motionPresetId 只展開單一 seed。",

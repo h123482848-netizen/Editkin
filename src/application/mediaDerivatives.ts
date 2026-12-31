@@ -8,6 +8,7 @@ import { inspectMedia } from "./inspectMedia";
 import { BROWSER_PROXY_COLOR_CONTRACT, CURRENT_MEDIA_PREVIEW_RECIPE, browserProxyColorPlan, browserProxyFilters, browserThumbnailFilters, type BrowserProxyColorPlan } from "./mediaDerivativeColor";
 import { withMediaCachePublishLock } from "./mediaCachePublishLock";
 import { assertLocalMediaPath } from "../shared/localMediaPath";
+import { stitchDjiOsvToEquirectangular } from "../render/djiOsvStitch";
 
 // Cache v8 changes the HLG preview resize order. Old proxies remain on disk
 // but must not silently warm-hit this color/performance recipe.
@@ -233,14 +234,37 @@ export async function generateMediaDerivatives(request: DerivativeRequest): Prom
     if (request.kind === "video") {
       if (!sourceProbe.hasVideo || !sourceProbe.height) throw new Error("影片沒有可解碼的影像軌");
       manifest.proxy = "proxy.mp4";
-      const dimensions = await createProxy(ffmpeg, ffprobe, request.sourcePath, join(staging, manifest.proxy), sourceProbe.height, colorPlan!, timeoutMs);
-      manifest.proxyWidth = dimensions.width;
-      manifest.proxyHeight = dimensions.height;
-      manifest.proxyColor = colorPlan!.outputColor;
+      let proxyInputPath = request.sourcePath;
+      let proxyInputHeight = sourceProbe.height;
+      let tempStitchedPath: string | undefined;
+      if (sourceProbe.spherical?.projection === "dji_osv_dual_fisheye" || sourceProbe.spherical?.projection === "dual_fisheye_sbs") {
+        tempStitchedPath = join(staging, ".osv-stitched-proxy-input.mp4");
+        const stitched = await stitchDjiOsvToEquirectangular({
+          sourcePath: request.sourcePath,
+          outputPath: tempStitchedPath,
+          spherical: sourceProbe.spherical,
+          outputWidth: 1080,
+          outputHeight: 540,
+          profile: "proxy",
+          ffmpegPath: ffmpeg,
+          ffprobePath: ffprobe,
+          timeoutMs,
+        });
+        proxyInputPath = stitched.outputPath;
+        proxyInputHeight = stitched.height;
+      }
+      try {
+        const dimensions = await createProxy(ffmpeg, ffprobe, proxyInputPath, join(staging, manifest.proxy), proxyInputHeight, colorPlan!, timeoutMs);
+        manifest.proxyWidth = dimensions.width;
+        manifest.proxyHeight = dimensions.height;
+        manifest.proxyColor = colorPlan!.outputColor;
+      } finally {
+        if (tempStitchedPath) await rm(tempStitchedPath, { force: true });
+      }
       manifest.overlayProxy = "overlay-proxy.mp4";
       // Main proxy has already received the display transform. Reuse that
       // decoded surface for the smaller derivative, never tone-map it twice.
-      const overlay = await createOverlayProxy(ffmpeg, ffprobe, join(staging, manifest.proxy), join(staging, manifest.overlayProxy), dimensions.height,
+      const overlay = await createOverlayProxy(ffmpeg, ffprobe, join(staging, manifest.proxy), join(staging, manifest.overlayProxy), manifest.proxyHeight,
         { ...colorPlan!, normalization: [], treatment: "source-transfer-preserved" }, timeoutMs);
       manifest.overlayProxyWidth = overlay.width;
       manifest.overlayProxyHeight = overlay.height;

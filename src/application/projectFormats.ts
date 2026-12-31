@@ -1,4 +1,4 @@
-export type ProjectFormatId = "landscape" | "vertical" | "square" | "portrait" | "classic";
+export type ProjectFormatId = "landscape" | "vertical" | "square" | "portrait" | "classic" | "spherical360";
 
 export interface ProjectFormat {
   id: ProjectFormatId;
@@ -15,6 +15,7 @@ export const PROJECT_FORMATS: readonly ProjectFormat[] = [
   { id: "square", label: "正方形", ratio: "1:1", width: 1080, height: 1080, use: "社群貼文、方形廣告" },
   { id: "portrait", label: "直式貼文", ratio: "4:5", width: 1080, height: 1350, use: "Instagram 動態牆" },
   { id: "classic", label: "經典橫式", ratio: "4:3", width: 1440, height: 1080, use: "簡報、復古影像" },
+  { id: "spherical360", label: "360° 全景", ratio: "2:1", width: 3840, height: 1920, use: "YouTube 360°、VR 頭顯輸出" },
 ] as const;
 
 export function projectFormatLabel(width: number, height: number): string {

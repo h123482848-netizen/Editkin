@@ -34,7 +34,7 @@ const CONTROLS: Array<{ key: keyof ColorAdjustments; label: string; min: number;
 const INPUT_OPTIONS: Array<[InputColorSpace, string]> = [
   ["auto", "自動偵測（推薦）"], ["rec709", "Camera Rec.709"], ["linear_rec709", "Scene-linear Rec.709（EXR）"], ["srgb", "sRGB"], ["hlg", "Rec.2100 HLG"], ["pq", "Rec.2100 PQ"],
   ["acescct", "ACEScct"], ["apple_log", "Apple Log"], ["arri_logc3", "ARRI LogC3 EI800"], ["arri_logc4", "ARRI LogC4"],
-  ["bmd_film_gen5", "Blackmagic Film Gen 5"], ["canon_log2", "Canon Log 2"], ["canon_log3", "Canon Log 3"], ["dji_dlog", "DJI D-Log"],
+  ["bmd_film_gen5", "Blackmagic Film Gen 5"], ["canon_log2", "Canon Log 2"], ["canon_log3", "Canon Log 3"], ["dji_dlog", "DJI D-Log / D-Log M"],
   ["panasonic_vlog", "Panasonic V-Log"], ["red_log3g10", "RED Log3G10"], ["sony_slog3_cine", "Sony S-Log3 / S-Gamut3.Cine"], ["log_unresolved", "未知 Log（安全阻擋）"],
 ];
 

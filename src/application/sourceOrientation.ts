@@ -9,8 +9,9 @@ export interface CanvasResolution {
   label: "9:16" | "16:9" | "1:1";
 }
 
-export function canvasResolutionForAsset(asset: Pick<MediaAsset, "kind" | "width" | "height">): CanvasResolution | undefined {
+export function canvasResolutionForAsset(asset: Pick<MediaAsset, "kind" | "width" | "height" | "spherical">): CanvasResolution | undefined {
   if (asset.kind === "audio" || !asset.width || !asset.height || asset.width <= 0 || asset.height <= 0) return undefined;
+  if (asset.spherical) return { width: 1920, height: 1080, orientation: "landscape", label: "16:9" };
   const ratio = asset.width / asset.height;
   if (ratio < 0.9) return { width: 1080, height: 1920, orientation: "portrait", label: "9:16" };
   if (ratio > 1.1) return { width: 1920, height: 1080, orientation: "landscape", label: "16:9" };

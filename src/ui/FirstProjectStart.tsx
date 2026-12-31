@@ -32,7 +32,7 @@ export function FirstProjectStart({ isDesktop, onImport, onDesktopImport, onOpen
           ref={inputRef}
           className="visually-hidden"
           type="file"
-          accept="video/*,audio/*,image/*"
+          accept="video/*,audio/*,image/*,.osv,.OSV,.lrf,.LRF"
           multiple
           data-testid="media-input"
           onChange={(event) => {
